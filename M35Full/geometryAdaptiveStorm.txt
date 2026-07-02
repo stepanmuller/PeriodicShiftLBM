@@ -20,10 +20,15 @@ Předpoklady:
 
 6) 	Umožnit update *pouze* jemnějších levelů sítě nezávisle na hrubších. Dává smysl updatovat jemné častěji než hrubé.
 
+Přání:
+- sítě jsou "malé" a "velké": malá obsahuje pouze to co se počítá, velká obsahuje navíc i část která se zjemňuje a nebylo by potřeba jí počítat.
+- chtěl bych držet v paměti f pouze pro "malé", IJK a NBR může být alokováno pro "velké", pro marker spread a tvorbu jemnější sítě se použije "velké", 
+pak se to přesortuje na "malé" a to se používá pro výpočet, převodník mezi "malé" a "velké" je třeba držet v paměti... oproti místu ušetřenému je tohle zanedbatelné
+
 Struktury
 
 Grid
-	IJK - definuje síť
+	IJK - definuje síť, velikost plné sítě včetně neaktivních buněk, ale aktivní buňky držím vždy na začátku krom dočasných procesů během modifikace sítě, viz dále
 	
 	NBR - drží konektivitu pro esotwist -> 3 sousedé v plusových směrech j, k, jk, díky řazení kde x běží nejrychleji jsou 4 zbylí sousedé dopočítáni jako prosté +1
 		- navíc obsahuje 7 bool polí, které nabývají 1 pokud daný soused je i geometrickým sousedem (esotwist link nevede přes díru)
@@ -83,6 +88,8 @@ Inicializace?
 3) 	Sestavím kvádrové IJK a NBR plus pro jemnější level - přímé adresování. Toto pošlu jako input každé jemnější síti.
 
 Update jemné sítě z hrubé sítě. Cílem je vytvořit nové jemné IJK, sestavit mapník IJKold -> IJKnew, sestavit NBR a namapovat interface. Svou hrubou síť nijak neměním.
+0)	Pokud jsem top level updatu, potřebuji "spravit" IJK, aby na začátku nebyla pouze aktivní oblast. To udělám pomocí pořadníku, který držím od předtím.
+
 1)	Na jemné síti pomocí bufferu přendám všechny data do své vlastní buňky (pryč ze sousedů) -> Nyní už nepotřebuju "staré" NBR jemné sítě
 
 2)	Hledám oblast tekutiny. Označím všechny, které mohou obsahovat nejjemnější tekutinu. 
@@ -100,36 +107,42 @@ V této fázi mám všechno správně označené.
 	fineToCoarseCount = suma fineToCoarseMarkerArray
 	coarseToFineCount = suma coarseToFineMarkerArray
 
-6)  Sestavení IJK jemné sítě
-6.1)	Do finerLevelMapArray uložím 1 tam kde je refinementMarker, zbytek nuly. Přes to projedu sumační exkluzivní sken.
-6.2)	Někde v paměti jemné sítě si vyhradím 7 integer polí: IJKparent a 4 pomocná pole, abych mohl sestavit IJK fine
-6.3)	Jedu přes hrubou síť. Pro každou buňku označenou jako refinement načtu index z finerLevelMapArray a do IJKparent[index] uložím IJK hrubé sítě
-6.4)	Dále pracuju pouze s daty alokovanými v jemné síti. Potřebuju vytvořit 4 pomocná pole.
+6)  Sestavení IJK a NBR jemné sítě
+6.1)	Pořadník zjemněných buněk. Uložím 1 tam kde je refinementMarker, zbytek nuly. Přes to projedu sumační exkluzivní sken. 
+6.2)	Sestavím pole parentIndex: obsahuje popořadě indexy všech buněk, které zjemňuji. Loop přes pořadník, pokud refinementMarker je 1, index mé buňky zapíšu do parentIndex[pořadník].
+6.3)	4 pomocná pole, abych mohl sestavit IJK fine
 		firstInPlane: 	index první buňky v dané Z=const rovině
-						loop přes všechny, pokud se má buňka liší v Z oproti minulé, zapíšu můj index, jinak píšu nulu
+						loop přes parentIndex, pokud se má buňka liší v Z oproti minulé, zapíšu můj index, jinak píšu nulu
 						Přes to projedu maximový inkluzivní sken.
 		lastInPlane: 	index poslední buňky v dané Z=const rovině
-						Projíždím přes pole 1. Pokud zjistím, že následující buňka leží v rozdílné rovině, zapíšu index své buňky do pole 2[pole 1[cell]], jinak píšu nulu
+						Projíždím přes firstInPlane. Pokud zjistím, že následující buňka leží v rozdílné rovině, zapíšu index své buňky do lastInPlane[firstInPlane[cell]], jinak píšu nulu
 						Přes to projedu maximový inkluzivní sken.
-		firstInRow:		index první buňky v daném ZY=const řádku -> jako pole 1
-		lastInRow:		index poslední buňky v daném ZY=const řádku -> jako pole 2
-6.5)	Hledám funkci, která pro každé hrubé IJK najde 8 fine IJK a určí jejich indexy v jemné síti. K tomu se použijou 4 pole výše.
+		firstInRow:		index první buňky v daném ZY=const řádku -> jako firstInPlane
+		lastInRow:		index poslední buňky v daném ZY=const řádku -> jako lastInPlane
+6.4)	Hledám funkci, která pro každé hrubé IJK najde 8 fine IJK a určí jejich indexy v jemné síti. K tomu se použijou 4 pole výše.
 		iFine = 2*iCoarse + iAdd, jFine = 2*jCoarse + jAdd, kFine = 2*kCoarse + kAdd, add jde od 0 do 1
-		fineIndex(coarseIndex, iAdd, jAdd, kAdd) = 
-			firstInPlane[coarseIndex] * 8 // to jsou předchozí Z vrstvy
-			+ (lastInPlane[coarseIndex] - firstInPlane[coarseIndex] + 1) * 4 * kAdd // to je jedna předchozí Z vrstva
-			+ (firstInRow[coarseIndex] - firstInPlane[coarseIndex]) * 4 // to je předchozí polorovina
-			+ (lastInRow[coarseIndex] - firstInRow[coarseIndex] + 1) * 2 * jAdd // to je jeden předchozí řádek
-			+ (coarseIndex - firstInRow[coarseIndex]) * 2 // to je předchozí půlřádek
+		fineIndex(refinedIndex, iAdd, jAdd, kAdd) = 
+			firstInPlane[refinedIndex] * 8 // to jsou předchozí Z vrstvy
+			+ (lastInPlane[refinedIndex] - firstInPlane[refinedIndex] + 1) * 4 * kAdd // to je jedna předchozí Z vrstva
+			+ (firstInRow[refinedIndex] - firstInPlane[refinedIndex]) * 4 // to je předchozí polorovina
+			+ (lastInRow[refinedIndex] - firstInRow[refinedIndex] + 1) * 2 * jAdd // to je jeden předchozí řádek
+			+ (refinedIndex - firstInRow[refinedIndex]) * 2 // to je předchozí půlřádek
 			+ iAdd
+6.6)	Projíždím přes parentIndex. Pro každou buňku načtu hrubé IJK a hrubé sousedy. Pro hrubé sousedy se podívám, jestli patří do zjemnění, pokud ne, za jejich parentIndex napíšu -1.
+		Pokud ano, podívám se do pořadníku, tím najdu parentIndex sousedů. Teď už jdu sestavit těch 8 jemných buněk a jejich sousedy. Index každé z nich najdu pomocí funkce 6.4).
+		Teď potřebuju ještě vědět, co zapsat. Do IJKfine píšu iFine, jFine, kFine pomocí vrchní funkce 6.4). Pro sousedy tam bude rozbočka. Nejjednodušší soused je levý dolní, 
+		ten znám rovnou. Pro jiné sousedy se budu muset koukat na parentIndex sousedů a pro ně počítat indexy jejich jemných buněk. Každopádně jsem nakonec schopný vyplnit IJKfine a NBRfine.
 	
-7)  Potřebuju vyplnit NBRfine. To znamená projet všechny coarse buňky a v nich přistoupit ke každé jemné buňce a vyplnit její sousedy. -> to je docela dost readů
-	Dělám to po jednotlivých směrech. Směry jsou 3: j, k, jk.
-		Smyčka přes směry j, k, jk. Pro každý směr:
-7.1)	Zkopíruju si relevantní NBR do NBRSkipped. Aplikuju neighbour skip, pošlu tomu refinementMarker jako platnou oblast.
-7.2)	Projíždím přes hrubé buňky a čtu refinementMarker. Pokud je 1, načtu index z finerLevelMapArray. Tento index určuje polohu v polích firstInPlane, etc.
-7.2)	Projdu všechny jemné buňky v mé hrubé buňce. 
-		v daném směru pomocí této dočasné NBRRefinement.
+7)	NBRfine teď obsahuje nějaké -1 tam kde neexistuje geometrický jemný soused. Projedu to přes neighbourRepair.
+	
+8)	Teď jsem dokončil práci, pro kterou jsem potřeboval NBRcoarse ve velkém stavu. Chci přepsat IJK a NBR do malého stavu přes převodník.
+	Cílem je přesortovat (bez sortu!) IJK a NBR tak, aby na začátku byly aktivní buňky (ty které nejsou hluboce zjemněné) a zapamatovat si přechod. 
+	Proč si chci pamatovat přechod? Protože abych mohl příště měnit tvar sítě pod sebou, potřebuju provést markerSpread, na který potřebuju plné IJK a NBR
+	
+
+
+-- otázky: Co s tím interfacem? Mám ho tvořit zdola nebo zeshora? 
+-- pokud takhle updatuju jemnou síť pod sebou, co dělá ještě ta nižší síť?? Pořád tomu úplně nerozumím
 	
 8) 	Inicializuju interfaceIndexArray jako permutaci 0, 1, 2 ..., 
 	Zkopíruju si coarseToFineMarkerArray a fineToCoarseMarkerArray
