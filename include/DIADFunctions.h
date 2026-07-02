@@ -711,7 +711,15 @@ void buildDIADGrids( std::vector<DIADGridStruct> &grids, std::vector<STLStruct> 
 	BoolArrayType fluidUnderInterface = BoolArrayType( Info.cellCount );
 	{ // SCOPE WITH LARGE ALLOCATED NEIGHBOUR ARRAYS
 		std::vector<IntArrayType> nbrArrays( 26 );
+		
+		// TIMER
+		TNL::Timer lapTimer;
+		lapTimer.reset();
+		lapTimer.start();
 		getDIADNeighbours( Grid.IJK, nbrArrays );	
+		lapTimer.stop();
+		auto lapTime = lapTimer.getRealTime();
+		std::cout << "Binary search for 26 neighbours took " << lapTime << " s" << std::endl;
 		
 		// MARK FINEST FLUID
 		BoolArrayType fluidMarkerArray = BoolArrayType( Info.cellCount );
