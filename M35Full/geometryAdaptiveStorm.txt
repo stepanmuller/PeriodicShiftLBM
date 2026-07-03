@@ -253,20 +253,23 @@ rebuildGrid( Grid, rayMaps, Buffer )
 	6)	Vím, že momentálně nepotřebuju NBR trojky, můžu to použít jako další buffer. Umístím tam nové IJK. Loop přes trojkové IJKFull. Juknu jestli je buňka aktivní.
 		Pokud jo, načtu si její activeIndex = fullToActiveIndexMap[fullIndex]. Provedu NBR[activeIndex] = IJKFull[fullIndex]
 
-	7)	Mám nové IJK (uloženo v NBR) a staré IJK. Sestavuju převodník oldToNewIndexMap = intBufferArray2. Udělám binary search, hledám nové IJK ve starém IJK. 
+	7)	buffer -> oldToNewIndexMap, staré IJK
+		Mám nové IJK (uloženo v NBR) a staré IJK. Sestavuju převodník oldToNewIndexMap = intBufferArray2. Udělám binary search, hledám nové IJK ve starém IJK. 
 		Pokud ho najdu, napíšu si index kde ve starém je do oldToNewIndexMap, pokud ne, napíšu -1. Teď už nepotřebuju staré IJK, takže do IJK zapíšu obsah NBR až do cellCount 
 		(nemohu prohodit pointery, protože pole mají různou velikost) -> tím mám teď v IJK to nové.
 
-	8)	Vyplním si nové NBR. Nejdřív potřebuju správně zapsat aktivní část, tedy dělám tohle:
+	8)	fullToActiveIndexMap, buffer
+		Vyplním si nové NBR. Nejdřív potřebuju správně zapsat aktivní část, tedy dělám tohle:
 		Zkopíruju si NBR = NBRFull
 			for NBRArray in NBR:
 				skipUnmarkedNBR ( NBRArray, intBufferArray1, inverze deepRefinementArray, markerBuffer, Info )
-		Jedu přes NBRFull, používám fullToActiveIndexMap, pokud najdu souseda co je neaktivní, zapíšu -1. Projedu to přes neighbourRepair. 
-			<-- tohle potřebuju udělat jinak: potřebuju zachovat nejbližší sousedy ve směru!
+		Jedu přes NBRFull, používám fullToActiveIndexMap, přes buffer přepíšu obsah na správné místo v NBRFull.
 		
-	9)	Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
+	9)	nové NBR
+		Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
 		
-	10)	Použiju převodník a fBuffer, abych naházel celou fArray trojky na nová místa daná převodníkem oldToNewIndexMap a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery trojky.
+	10)	oldToNewIndexMap, nové NBR
+		Použiju převodník a fBuffer, abych naházel celou fArray trojky na nová místa daná převodníkem oldToNewIndexMap a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery trojky.
 	
 	11)	Poslední krok - potřebuju sestavit list buněk trojky, které leží v rozhraní mezi trojkou a čtyřkou.
 		Inicializuju fineToCoarseCount = 0, coarseToFineCount = 0.
