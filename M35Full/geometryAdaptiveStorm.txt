@@ -186,7 +186,9 @@ rebuildGrid( Grid, rayMaps, Buffer )
 		- IJKFull, NBRFull gridu 4
 	Rebuild nemění:
 		- IJKFull, NBRFull gridu 3
-		- IJK, NBR, f gridu 4 - protože to musí počkat, až se přestaví pětka. Výjimka: pokud já už jsem poslední síť, nic mi nebrání IJK, NBR, f sestavit.
+		- IJK, NBR, f gridu 4 - protože to musí počkat, až se přestaví pětka. 
+	Výjimka pokud jsem nejjemnější síť: 
+		pokud já už jsem poslední síť, na konci sestavím i své IJK a NBR. Zároveň opravím navíc i interface dvojky. Tohle podrobněji nechám na později asi.
 	Výjimka pokud jsem nejhrubší síť:
 		Pokud jsem nejhrubší síť, musím si IJKFull a NBRFull sestavit sám. Tedy:
 		Přeskakuji krok 1 a místo toho si zavolám virtuální strukturovanou síť
@@ -204,26 +206,28 @@ rebuildGrid( Grid, rayMaps, Buffer )
 	3)  Sestavení IJKFull a NBRFull jemné sítě 4 = buildFinerGrid( gridCoarse, gridFine )	
 		
 	4)	Teď se jdu soustředit na síť 3, která se změnila tím, že se změnil tvar mé zjemněné sítě. 
-		Markuju všechny aktivní buňky (ty co nejsou hluboce zjemněné) do intBufferArray. Projedu exkluzivní sumační sken. 
-		Vím, že momentálně nepotřebuju NBR trojky, můžu to použít jako další buffer. Do NBR naházím IJK ze skenu, to bude sloužít jako nové IJK.
-
-	5)	Mám nové IJK a staré IJK. Sestavuju převodník. Udělám binary search, hledám nové IJK ve starém IJK. Pokud ho najdu, napíšu si index kde je do intBufferArray2, 
-		pokud ne, napíšu -1. Prohodím pointery IJK a NBR.
-
-	6)	Teď jsem použil staré IJK, k ničemu dalšímu ho nepotřebuju. Staré IJK je teď na místě NBR, tedy to můžu klidně přepsat a vyplnit si nové NBR.
-		Jedu přes NBRFull, používám sken z kroku 4, pokud najdu souseda co je neaktivní, zapíšu -1. Projedu to přes neighbourRepair.
+		Zavedu fullToActiveIndexMap = intBufferArray1. Markuju zde všechny aktivní buňky (ty co nejsou hluboce zjemněné) jako 1. Projedu exkluzivní sumační sken. 
+		Výsledek mi říká, kam se přesouvají aktivní buňky.
+		Sečtu aktivní buňky -> cellCount trojky
 		
-	7)	Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
+	5)	Teď vím, kam se přesunou indexy buněk v rozhraní dvojky. 
+		Loop přes dvojkový interfaceMapArray. Načtu si fineCell = interfaceMapArray[index], juknu do trojkového deepRefinementMarkeru, pokud je tam nula,
+		zapíšu interfaceMapArray[index] = fullToActiveIndexMap[index]
 	
-	8)	převodník mi říká, kde je nová buňka ve starých. Potřebuju opravit interface mapu dvojky (pokud dvojka existuje), protože trojka změnila indexy. K tomu potřebuju něco inverzního.
-		Sestavím převodník, který mi bude říkat, kam se stará buňka přemístila. Teď už můžu zase použít intBufferArray1. 
-		Projdu převodník a do intBufferArray1 zapíšu na místo dané převodníkem svůj index. -> dost vágní
+	6)	Vím, že momentálně nepotřebuju NBR trojky, můžu to použít jako další buffer. Umístím tam nové IJK. Loop přes trojkové IJKFull. Juknu jestli je buňka aktivní.
+		Pokud jo, načtu si její activeIndex = fullToActiveIndexMap[fullIndex]. Provedu NBR[activeIndex] = IJKFull[fullIndex]
+
+	7)	Mám nové IJK (uloženo v NBR) a staré IJK. Sestavuju převodník oldToNewIndexMap = intBufferArray2. Udělám binary search, hledám nové IJK ve starém IJK. 
+		Pokud ho najdu, napíšu si index kde ve starém je do oldToNewIndexMap, pokud ne, napíšu -1. Prohodím pointery IJK a NBR -> tím mám teď v IJK to nové.
+
+	8)	Teď jsem použil staré IJK, k ničemu dalšímu ho nepotřebuju. Staré IJK je teď na místě NBR, tedy to můžu klidně přepsat a vyplnit si nové NBR.
+		Jedu přes NBRFull, používám fullToActiveIndexMap, pokud najdu souseda co je neaktivní, zapíšu -1. Projedu to přes neighbourRepair.
 		
-	9)	Projíždím interfaceMapArray sítě 2. Pro každou buňku se podívám, kam se přesunula, a výsledek zapíšu do intBufferu sítě 2. Pak prohodím pointery bufferu a interfaceMapArray sítě 2.
+	9)	Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
 		
-	10)	Použiju převodník a fBuffer, abych naházel celou fArray na nová místa daná převodníkem intBufferArray2 a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery
+	10)	Použiju převodník a fBuffer, abych naházel celou fArray trojky na nová místa daná převodníkem oldToNewIndexMap a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery trojky.
 	
-	11)	Snad poslední krok - potřebuju sestavit list buněk, které leží v těchhle dvou rozhraních. 
+	11)	Poslední krok - potřebuju sestavit list buněk trojky, které leží v rozhraní mezi trojkou a čtyřkou.
 		Inicializuju fineToCoarseCount = 0, coarseToFineCount = 0.
 		Jedu loop do cellCount. Pokud najdu fineToCoarse, přičtu atomicky 1 k fineToCoarseCount a sebe zapíšu na tuhle pozici v fineToCoarseIndexArray. 
 		Pokud najdu coarseToFine, přičtu atomicky 1 k coarseToFineCount a sebe zapíšu na tuhle pozici v coarseToFineIndexArray.
@@ -231,3 +235,55 @@ rebuildGrid( Grid, rayMaps, Buffer )
 Inicializace?
 1) 	Sestavím nejjemnější voxelizaci pro bounceback. Ten se dál nemění a budu ho držet celou dobu.
 2)	Sestavím nejjemnější voxelizaci pro movingBounceback. Ten budu později přepisovat.
+
+
+buildGridFirstTime( Grid, rayMaps, Buffer )
+	- představme si gridy 1, 2, 3, 4, 5 kde 5 je nejjemnější. Chci přestavět gridy 4, 5 -> tuto funkci postupně zavolám na 4, 5. 
+	Nejprve volám rebuildGrid na grid 4.
+	rebuild mění:
+		- interfaceMapArray gridu 2 (protože se změnila oblast zjemnění 3, čímž se změnily indexy)
+		- IJK, NBR, f gridu 3 (protože se změnila oblast zjemnění)
+		- IJKFull, NBRFull gridu 4
+	Rebuild nemění:
+		- IJKFull, NBRFull gridu 3
+		- IJK, NBR, f gridu 4 - protože to musí počkat, až se přestaví pětka. 
+	Výjimka pokud jsem nejjemnější síť: 
+		pokud já už jsem poslední síť, na konci sestavím i své IJK a NBR. Zároveň opravím navíc i interface dvojky. Tohle podrobněji nechám na později asi.
+	Výjimka pokud jsem nejhrubší síť:
+		Pokud jsem nejhrubší síť, musím si IJKFull a NBRFull sestavit sám. Tedy:
+		Přeskakuji krok 1 a místo toho si zavolám virtuální strukturovanou síť
+		Krok 1 provádím na virtuální strukturované síti, která je o jeden level hrubší než já. Zjemnění dělám všude.
+		Krok 2 vyžaduje upravenou funkci, která bere virtualGrid
+		Krok 3 přeskakuju
+		Krok 4 - 7 je stejný
+		Krok 8 přeskočím
+		Krok 9 - 10 je stejný
+
+	1)	markRefinementArea -> vyplní refinementMarkerArray, deepRefinementMarkerArray, fineToCoarseMarkerArray, coarseToFineMarkerArray
+		teď znám refinement count -> čtyřka má fullCount = 8*refinementCount, nastavím velikost full polí čtyřky na 8*refinementCount + 10%
+
+	2)  Sestavení IJKFull a NBRFull jemné sítě 4 = buildFinerGrid( gridCoarse, gridFine )
+		
+	3)	Teď se jdu soustředit na síť 3, která se změnila tím, že se změnil tvar mé zjemněné sítě. 
+		Zavedu fullToActiveIndexMap = intBufferArray1. Markuju zde všechny aktivní buňky (ty co nejsou hluboce zjemněné) jako 1. Projedu exkluzivní sumační sken. 
+		Výsledek mi říká, kam se přesouvají aktivní buňky.
+		Sečtu aktivní buňky -> cellCount trojky; nastavím velikost polí trojky jako cellCount+10%
+		
+	4)	Teď vím, kam se přesunou indexy buněk v rozhraní dvojky. 
+		Loop přes dvojkový interfaceMapArray. Načtu si fineCell = interfaceMapArray[index], juknu do trojkového deepRefinementMarkeru, pokud je tam nula,
+		zapíšu interfaceMapArray[index] = fullToActiveIndexMap[index]
+	
+	5)	Postavím IJK. Loop přes trojkové IJKFull. Juknu jestli je buňka aktivní.
+		Pokud jo, načtu si její activeIndex = fullToActiveIndexMap[fullIndex]. Provedu IJK[activeIndex] = IJKFull[fullIndex]. 
+		Zároveň takhle převedu fineToCoarse markery a coarseToFine markery trojky.
+
+	6)	Postavím NBR.
+		Jedu přes NBRFull, používám fullToActiveIndexMap, pokud najdu souseda co je neaktivní, zapíšu -1. Projedu to přes neighbourRepair.
+		
+	7)	Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
+	
+	8)	Poslední krok - potřebuju sestavit list buněk trojky, které leží v rozhraní mezi trojkou a čtyřkou.
+		Sečtu fineToCoarse a coarseToFine. Nastavím velikost obojího v paměti +10%.
+		Inicializuju fineToCoarseCount = 0, coarseToFineCount = 0.
+		Jedu loop do cellCount. Pokud najdu fineToCoarse, přičtu atomicky 1 k fineToCoarseCount a sebe zapíšu na tuhle pozici v fineToCoarseIndexArray. 
+		Pokud najdu coarseToFine, přičtu atomicky 1 k coarseToFineCount a sebe zapíšu na tuhle pozici v coarseToFineIndexArray.
