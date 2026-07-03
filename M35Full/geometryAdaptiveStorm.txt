@@ -19,11 +19,6 @@ Předpoklady:
 
 5) 	Umožnit update *pouze* jemnějších levelů sítě nezávisle na hrubších. Dává smysl updatovat jemné 2x častěji než hrubé.
 
-Přání:
-- sítě jsou "malé" a "velké": malá obsahuje pouze to co se počítá, velká obsahuje navíc i část která se zjemňuje a nebylo by potřeba jí počítat.
-- chtěl bych držet v paměti f pouze pro "malé", IJK a NBR může být alokováno pro "velké", pro marker spread a tvorbu jemnější sítě se použije "velké", 
-pak se to přesortuje na "malé" a to se používá pro výpočet, převodník mezi "malé" a "velké" je třeba držet v paměti... oproti místu ušetřenému je tohle zanedbatelné
-
 Struktury
 
 Grid
@@ -40,14 +35,13 @@ Grid
 		3x IJKFull - včetně neaktivních (hluboce zjemněných) buněk
 		3x NBRFull - včetně neaktivních (hluboce zjemněných) buněk
 		interfaceMapArray
-		2x (?) bufferIntArray
 		refinementMarkerArray -> tady se nachází zjemnění
 		deepRefinementMarkerArray -> hluboká oblast zjemnění - neobsahuje interface
 		fineToCoarseMarkerArray -> interface směřující do jemnější sítě
 		coarseToFineMarkerArray -> interface směřující do jemnější sítě
 		bufferMarkerArray
 	
-	Pole o délce rozhraní:
+	Pole o délce rozhraní (+ rezerva v paměti):
 		fineToCoarseIndexArray
 		coarseToFineIndexArray
 	
@@ -60,15 +54,39 @@ Grid
 		cellCountX - rozměry sítě v daném směru
 		cellCountY
 		cellCountZ
+		- to všechno se schová do infa
 
-Něco pro držení 2D voxelizace, staticky alokováno
-rayMaps -> obsahuje 2D projekce bounceback i movingBounceback průsečíků pro nejjemnější grid
+VirtualStructuredGrid
+	Nemá žádná data krom nějakého osekaného infa. Volám jí jako virtuální hrubou strukturovanou síť nad nejhrubším levelem sítě.
+	Asi by měla mít dvě markerArray velikosti cellCount = cellCountX * cellCountY * cellCountZ (strukturovaná síť)
+	keepCellMarkerArray
+	bufferMarkerArray
+
+Buffer
+	Pole o délce maxima fullCount (+ rezerva v paměti):
+	intBufferArray1
+	intBufferArray2
+
+rayMap
+	Drží 2D voxelizaci a Info (Info bude stejné jako u nejjemnější sítě)
 
 Algoritmy
 
-markFinestFluid( markerArray, IJK, Info, rayMap )
+markFinestFluid( VirtualStructuredGrid, rayMap )
 
-markFinestBounceback( markerArray, IJK, Info, rayMap )
+markFinestFluid( markerArray, IJK, gridInfo, rayMap )
+
+markFinestBounceback( markerArray, IJK, gridInfo, rayMap )
+
+markGeometricNBR( IJK, NBR )
+	projeď všechny sousedy a koukni na jejich IJK
+	pokud IJK souseda odpovídá geometrickému sousedství, v NBR geometric validity napiš 1
+
+markerSpread ( Grid, markerArraySource, markerArrayTarget )
+	Pro každou buňku:
+	Podívej se do všech 8 sousedů (já plus NBR)
+	Šířím oběma směry: Pokud já anebo kterýkoli soused je 1, přepisuju vše na 1
+	Ovšem, každý link při čtení i zápisu násobím geometrickou validitou linku definovanou v NBR
 
 markRefinementArea( Grid, rayMaps )
 	1)	Hledám oblast tekutiny -> markFinestFluid( refinementMarkerArray )
@@ -87,13 +105,7 @@ markRefinementArea( Grid, rayMaps )
 	5)	refinementMarkerArray = deepRefinementMarkerArray + fineToCoarseMarkerArray + coarseToFineMarkerArray
 		refinementCount = suma(refinementMarkerArray)
 
-markerSpread ( markerArraySource, markerArrayTarget, NBR )
-	Pro každou buňku:
-	Podívej se do všech 8 sousedů (já plus NBR)
-	Šířím oběma směry: Pokud já anebo kterýkoli soused je 1, přepisuju vše na 1
-	Ovšem, každý link při čtení i zápisu násobím geometrickou validitou linku definovanou v NBR
-
-neighbourRepair ( NBRArray ) potřebuje 2 int buffery a 1 bool buffer
+repairNBR ( NBRArray ) potřebuje 2 int buffery a 1 bool buffer
 	-> pro buňky, které nemají souseda, najde unikátního souseda a tím spraví NBRArray
 	1)	bool pole iAmNotNeighbourMarkerArray. Inicializuji jako jedničky. Projdu loop přes NBRArray, a pokud ukazuje na dostupný index, na takové místo zapíšu nulu.
 	2)	Sestavíme iAmNotNeighbourOrder jako sumační exkluzivní sken přes iAmNotNeighbourMarker -> tím pro každou buňku, která není sousedem, vím její pořadí
@@ -102,7 +114,7 @@ neighbourRepair ( NBRArray ) potřebuje 2 int buffery a 1 bool buffer
 	5)	sestavíme iMissNeighbourOrder = sumační exkluzivní sken přes iMissNeighbourMarker -> tím pro každou buňku, která hledá souseda, vím její pořadí
 	6)	loop přes iMissNeighbourMarkerArray, pokud 1, načtu order = iMissNeighbourOrder, tam zjistím kolikátý jsem, NBR[já] =  freeNeighbourList[order]
 
-neighbourRepair ( NBRArray ) atomická verze potřebuje pouze 1 int buffer a 1 bool buffer
+repairNBR ( NBRArray ) atomická verze potřebuje pouze 1 int buffer a 1 bool buffer
 	-> pro buňky, které nemají souseda, najde unikátního souseda a tím spraví NBRArray
 	1)	bool pole iAmNeighbourMarkerArray. Inicializuji jako nuly. Projdu loop přes NBRArray, a pokud ukazuje na dostupný index, na takové místo zapíšu 1.
 	2)	Zavedu int atomicOrder. Zavedu freeNeighbourArray.
@@ -110,7 +122,8 @@ neighbourRepair ( NBRArray ) atomická verze potřebuje pouze 1 int buffer a 1 b
 	4)	Vynuluju atomicOrder. 
 	5)	Jedu přes NBR, pokud sám nemám souseda, přečtu a přidám atomicOrder, jako svého souseda zapíšu freeNeighbourArray[atomicOrder].
 
-buildFinerGrid( GridCoarse (3), GridFine (4) )
+buildFinerGrid( GridCoarse, GridFine )
+	Pomocí informací z GridCoarse sestaví IJKFull a NBRFull GridFine a zároveň interfaceMapArray pro GridCoarse
 	1)	bufferIntArray = refinementMarker, inplaceExclusiveScan( bufferIntArray )
 	2)	Využiju bufferIntArray jemné sítě 4. Má osminásobnou velikost, tedy se do něj jistě vejde 5 "hrubých" polí. i-té pole bude začínat od indexu i*refinementCount.
 			Vytáhnu si jeho referenci jako &multiField = bufferIntArray gridu 4
@@ -118,7 +131,7 @@ buildFinerGrid( GridCoarse (3), GridFine (4) )
 				if refinementMarker[cell]:
 					index = bufferIntArray[cell]
 					multiField[index] = cell
-			-> první část multiField = parentIndex, obsahuje popořadě indexy zjemněných hrubých buněk v rámci IJKFull
+			-> první část multiField = parentIndex, obsahuje popořadě indexy zjemněných hrubých buněk v rámci IJKFull --- tohle by se taky dalo přepsat přes atomic add -> musím zjistit, co je rychlejší
 	4)	4 pomocná pole, abych mohl sestavit IJKFull sítě 4
 			firstInPlane = multiField od 1*refinementCount - obsahuje index první buňky v dané Z=const rovině
 				loop přes multiField[0], pokud se má buňka liší v Z oproti minulé, zapíšu můj index, jinak píšu nulu
@@ -159,23 +172,30 @@ buildFinerGrid( GridCoarse (3), GridFine (4) )
 			Do interfaceMapArray[parentIndex] zapíšu fullový index levé dolní jemné buňky -> to dělám, abych mohl později postavit interface
 
 	7)	NBRFull sítě 4 teď obsahuje nějaké -1 tam, kde neexistuje geometrický jemný soused. Projedu to přes neighbourRepair, můžu použít bufferIntArray sítě 4
-
-
-Inicializace?
-1) 	Sestavím nejjemnější voxelizaci pro bounceback. Ten se dál nemění a budu ho držet celou dobu.
-2)	Sestavím nejjemnější voxelizaci pro movingBounceback. Ten budu později přepisovat.
-2.5) Virtuální nejhrubší strukturovaná síť!
-3) 	Sestavím kvádrové IJK a NBR plus pro jemnější level - přímé adresování. Toto pošlu jako input každé jemnější síti.
+	
+	8)	Ještě projedu IJKFull a NBRFull přes geometric validity
+	
+buildFinerGrid( VirtualStructuredGridCoarse, GridFine )
 
 rebuildGrid( Grid, rayMaps, Buffer )
-	- představme si gridy 1, 2, 3, 4, 5 kde 5 je nejjemnější. Chci přestavět gridy 3, 4, 5 -> tuto funkci postupně zavolám na 3, 4, 5. 
-	Nejprve volám rebuildGrid na grid 3.
+	- představme si gridy 1, 2, 3, 4, 5 kde 5 je nejjemnější. Chci přestavět gridy 4, 5 -> tuto funkci postupně zavolám na 4, 5. 
+	Nejprve volám rebuildGrid na grid 4.
 	rebuild mění:
+		- interfaceMapArray gridu 2 (protože se změnila oblast zjemnění 3, čímž se změnily indexy)
 		- IJK, NBR, f gridu 3 (protože se změnila oblast zjemnění)
 		- IJKFull, NBRFull gridu 4
 	Rebuild nemění:
 		- IJKFull, NBRFull gridu 3
-		- IJK, NBR, f gridu 4
+		- IJK, NBR, f gridu 4 - protože to musí počkat, až se přestaví pětka. Výjimka: pokud já už jsem poslední síť, nic mi nebrání IJK, NBR, f sestavit.
+	Výjimka pokud jsem nejhrubší síť:
+		Pokud jsem nejhrubší síť, musím si IJKFull a NBRFull sestavit sám. Tedy:
+		Přeskakuji krok 1 a místo toho si zavolám virtuální strukturovanou síť
+		Krok 2 provádím na virtuální strukturované síti, která je o jeden level hrubší než já. Zjemnění dělám všude.
+		Krok 3 vyžaduje upravenou funkci, která bere virtualGrid
+		Krok 4 přeskakuju
+		Krok 5 - 8 je stejný
+		Krok 9 přeskočím
+		Krok 10 - 11 je stejný
 
 	1)	Na síti 3 pomocí fBufferu přendám všechny f data do své vlastní buňky (pryč ze sousedů) -> Od teď už nepotřebuju NBR sítě 3
 
@@ -183,23 +203,31 @@ rebuildGrid( Grid, rayMaps, Buffer )
 
 	3)  Sestavení IJKFull a NBRFull jemné sítě 4 = buildFinerGrid( gridCoarse, gridFine )	
 		
-	4)	Teď se jdu soustředit na svojí síť. Markuju všechny aktivní buňky (ty co nejsou hluboce zjemněné) do intBufferArray. Projedu exkluzivní sumační sken. 
-		Vím, že momentálně nepotřebuju NBR, můžu to použít jako další buffer. Do NBR naházím IJK ze skenu, to bude sloužít jako nové IJK.
+	4)	Teď se jdu soustředit na síť 3, která se změnila tím, že se změnil tvar mé zjemněné sítě. 
+		Markuju všechny aktivní buňky (ty co nejsou hluboce zjemněné) do intBufferArray. Projedu exkluzivní sumační sken. 
+		Vím, že momentálně nepotřebuju NBR trojky, můžu to použít jako další buffer. Do NBR naházím IJK ze skenu, to bude sloužít jako nové IJK.
 
 	5)	Mám nové IJK a staré IJK. Sestavuju převodník. Udělám binary search, hledám nové IJK ve starém IJK. Pokud ho najdu, napíšu si index kde je do intBufferArray2, 
 		pokud ne, napíšu -1. Prohodím pointery IJK a NBR.
 
 	6)	Teď jsem použil staré IJK, k ničemu dalšímu ho nepotřebuju. Staré IJK je teď na místě NBR, tedy to můžu klidně přepsat a vyplnit si nové NBR.
 		Jedu přes NBRFull, používám sken z kroku 4, pokud najdu souseda co je neaktivní, zapíšu -1. Projedu to přes neighbourRepair.
+		
+	7)	Udělal jsem nové NBR, ještě na něj pustím geometric validity, ať to mám hotové
 	
-	7)	převodník mi říká, kde je nová buňka ve starých. Potřebuju opravit interface mapu levelu nade mnou. K tomu potřebuju něco inverzního.
+	8)	převodník mi říká, kde je nová buňka ve starých. Potřebuju opravit interface mapu dvojky (pokud dvojka existuje), protože trojka změnila indexy. K tomu potřebuju něco inverzního.
 		Sestavím převodník, který mi bude říkat, kam se stará buňka přemístila. Teď už můžu zase použít intBufferArray1. 
 		Projdu převodník a do intBufferArray1 zapíšu na místo dané převodníkem svůj index. -> dost vágní
-		Projíždím interfaceMapArray sítě 2. Pro každou buňku se podívám, kam se přesunula, a výsledek zapíšu do intBufferu sítě 2. Pak prohodím pointery bufferu a interfaceMapArray sítě 2.
 		
-	8)	Použiju převodník a fBuffer, abych naházel celou fArray na nová místa daná převodníkem intBufferArray2 a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery
+	9)	Projíždím interfaceMapArray sítě 2. Pro každou buňku se podívám, kam se přesunula, a výsledek zapíšu do intBufferu sítě 2. Pak prohodím pointery bufferu a interfaceMapArray sítě 2.
+		
+	10)	Použiju převodník a fBuffer, abych naházel celou fArray na nová místa daná převodníkem intBufferArray2 a NBR. Stejně tak převedu fineToCoarse markery a coarseToFine markery
 	
-	9)	Snad poslední krok - potřebuju sestavit list buněk, které leží v těchhle dvou rozhraních. 
+	11)	Snad poslední krok - potřebuju sestavit list buněk, které leží v těchhle dvou rozhraních. 
 		Inicializuju fineToCoarseCount = 0, coarseToFineCount = 0.
 		Jedu loop do cellCount. Pokud najdu fineToCoarse, přičtu atomicky 1 k fineToCoarseCount a sebe zapíšu na tuhle pozici v fineToCoarseIndexArray. 
 		Pokud najdu coarseToFine, přičtu atomicky 1 k coarseToFineCount a sebe zapíšu na tuhle pozici v coarseToFineIndexArray.
+
+Inicializace?
+1) 	Sestavím nejjemnější voxelizaci pro bounceback. Ten se dál nemění a budu ho držet celou dobu.
+2)	Sestavím nejjemnější voxelizaci pro movingBounceback. Ten budu později přepisovat.
