@@ -364,4 +364,5 @@ Inicializace?
 
 Další kroky:
 	Podrobnější rozepsání výjimek pro nejhrubší a nejjemnější síť.
+	Pozor: Síť může být zároveň nejhrubší i nejjemnější!
 	První sestavení sítě. -> zvláštní funkce nebo ta stejná a spousta ifů?
