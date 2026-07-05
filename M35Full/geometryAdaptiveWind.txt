@@ -71,17 +71,34 @@ Grid
 	
 	Pokud jsem nejhrubší grid, asi si budu držet svého šéfa VirtualStructuredGrid	
 
-VirtualStructuredGrid
+VirtualStructuredGrid - přejmenovat na TopMasterGrid
 	Volám jí jako virtuální hrubou strukturovanou síť nad nejhrubším levelem sítě.
 	Má nějaké osekané info
 	Asi by měla mít dvě markerArray velikosti cellCount = cellCountX * cellCountY * cellCountZ (strukturovaná síť)
 	keepCellMarkerArray
 	bufferMarkerArray
 
-rayMap
+Voxelizer
+	Marker (abych věděl bounceback nebo movingBounceback)
+	Info (Info bude stejné jako u nejjemnější sítě)
+	rayMap -> 3D array velikosti cellCountX * cellCountY * rayMapDepth <-konstanta
+	rayMapBuffer -> použije se při nasčítávání výsledku do jediné rayMap
+				- při updatování voxelizace se rayMap inicializuje na int max, každé STL se otiskne do bufferu a buffer se přičte k rayMap,
+				pak se bufer nastaví na int max a jde se na další STL
+	STLsOriginal -> list STLek v originální podobě před translací nebo rotací
+	STLs -> aktuální stav STLek včetně translace nebo rotace
 	Drží 2D voxelizaci, Marker (abych věděl bounceback nebo movingBounceback) a Info (Info bude stejné jako u nejjemnější sítě)
+	- hodilo by se mi dělat "součet" už na rayMap pokud mám víc STLek!
+	Mohl bych mít pouze dvě rayMaps, jedna pro bounceback, druhá pro movingBounceback
+	Tu bounceback rayMap naplnit a pak zapomenout to STL
+	Tu pro movingBounceback naplnit a držet originální STL a kopii pro rotaci
+	Po každém updatu rayMap sečíst ty mapy! Ideálně držet pouze dvě mapy, jednu naplnit STLkem a k té druhé to pořád dokola přičítat
 
 Algoritmy
+
+updateVoxelizer
+	nastaví rayMap i rayMapBuffer na int max
+	vezme STLs ve stávající podobě
 
 markFinestFluid( VirtualStructuredGrid, markerArray, rayMap, horní mez! )
 
@@ -96,7 +113,7 @@ markGeometricNBR( IJK, NBR, horní mez!, bool: mám dělat i minusové? )
 markerSpread ( Grid, markerArraySource, markerArrayTarget, horní mez! )
 	Pro každou buňku:
 	Podívej se do všech 8 sousedů (já plus NBR)
-	Šířím oběma směry: Pokud já anebo kterýkoli soused je 1, přepisuju vše na 1
+	Šířím oběma směry: Pokud já anebo kterýkoli soused je 1, přepisuju vše na 1, buď atomickou operací nebo je to možná jedno? Chci jen přidávat jedničky, nuly nepíšu
 	Ovšem, každý link při čtení i zápisu násobím geometrickou validitou linku definovanou v NBR
 
 markKeepArea( Grid, rayMaps, horní mez! )
@@ -271,21 +288,42 @@ rebuildGrid( Grid, rayMaps, Buffer )
 		Místo skutečné hrubší sítě si vytvořím virtuální hrubší síť, která je jedinou strukturovanou sítí v systému
 			VirtualStructuredGrid
 	
-	Postup
+	Postup -> pojďme teď implementovat výjimky pro nejhrubší i nejjemnější síť (může nastat obojí současně!)
+	
+	-2)	Pokud jsem nejhrubší:
+		GridCoarse = virtualStructuredGrid
+		Jinak:
+		GridCoarse = předchozí level
+	
+	-1)	Pokud to dělám poprvé:
+			Vyřešit origin, dtPhys, res a všechny related věci -> řídí se to informacemi z GridCoarse
 	
 	0) 	cellCountOld = cellCount (na gridu 4)
 	
 	1)	Na gridu 4 pomocí fBufferu přendám všechny f data do své vlastní buňky (pryč ze sousedů), jedu do cellCountOld -> Od teď už nepotřebuju NBR sítě 4 a můžu ho přepsat
-
-	2)	markRefinementArea na trojku, horní mez=cellCount -> vyplní keepCellMarkerArray, refinementMarkerArray, deepRefinementMarkerArray, fineToCoarseMarkerArray, coarseToFineMarkerArray sítě 3
-		deepRefinementCount trojky = suma(deepRefinementMarkerArray) do cellCount
-		refinementCount trojky = suma(refinementMarkerArray) do cellCount
-		fineToCoarseCount trojky = suma(fineToCoarseMarkerArray) do cellCount
-		coarseToFineCount trojky = suma(coarseToFineMarkerArray) do cellCount
-		cellCountFull čtyřky = 8 * refinementCount trojky
+			Všimněme si že při prvním passu je cellCountOld nulový takže tohle nevadí
+	
+	2)	Pokud jsem nejhrubší:
+			markKeepArea na GridCoarse
+			cellCountFull čtyřky = 8 * suma(keepCellMarkerArray) do cellCount trojky
+		Jinak:
+			markRefinementArea na trojku, horní mez=cellCount -> vyplní keepCellMarkerArray, refinementMarkerArray, deepRefinementMarkerArray, fineToCoarseMarkerArray, coarseToFineMarkerArray sítě 3
+			deepRefinementCount trojky = suma(deepRefinementMarkerArray) do cellCount
+			refinementCount trojky = suma(refinementMarkerArray) do cellCount
+			fineToCoarseCount trojky = suma(fineToCoarseMarkerArray) do cellCount
+			coarseToFineCount trojky = suma(coarseToFineMarkerArray) do cellCount
+			cellCountFull čtyřky = 8 * refinementCount trojky
+		Pokud to dělám poprvé:
+			Pokud nejsem nejjemnější:
+				Alokace polí čtyřky velikosti cellCountFull + rezerva
+			Pokud jsem nejjemnější:
+				Alokace jen těch polí čtyřky, která budu potřebovat (nedělám na sobě zjemnění)
+		Jinak:
+			Kontrola paměti na cellCountFull!
 	
 	3)  Sestavení IJK a NBR jemné sítě 4 = buildFinerGrid( gridCoarse, gridFine ) -> odteď už musím držet IJK a NBR
 	
+	Pokud to nedělám poprvé:
 	4)	Teď mám vyplněné wasThereBefore and willThereBeAfter. Můžu sestavit převodník oldToFull.
 		Potřebuju dva int buffery - můžu klidně vzít dvě pole z NBRMinus.
 		Zkopíruju intBuffer1 -> willThereBeAfterScan = willThereBeAfterMarker projedu přes exkluzivní sumační sken pouze do cellCountOld.
@@ -307,6 +345,10 @@ rebuildGrid( Grid, rayMaps, Buffer )
 		Pustím na síť 4 markKeepArea, horní mez = cellCountFull
 		Teď víme které necháme
 		-> cellCount = suma(keepCellMarkerArray) do cellCountFull
+		Pokud to dělám poprvé:
+			Alokace polí čtyřky velikosti cellCount + rezerva
+		Jinak:
+			Kontrola paměti na cellCount!
 	
 	6)	Už vím zachovávanou oblast, tedy na své NBR pustím skipUnmarkedNBR(NBRArray, intBufferArray1, keepCellMarkerArray, horní mez = cellCountFull)
 	
@@ -322,28 +364,36 @@ rebuildGrid( Grid, rayMaps, Buffer )
 			swap pointer of buffer and array
 		
 	9)	Taky teď vím, kam se přesunou indexy buněk v rozhraní trojky
+		Pokud nejsem nejhrubší:
 		for coarseCell in cellCount trojky:
 			fineIndex = childMapArray[coarseCell]
 			if not -1:
 				if čtyřkový keepCellMarker[fineIndex]:
 					childMapArray[coarseCell] = fullToKeepIndexMap[fineIndex]
 
-	10)	Teď chci sestavit převodník oldToKeep. Mám převodníky oldToFull a fullToKeep. Tedy zavedu oldToKeep jako intBufferArray 3
-		for cellOld in cellCountOld:
-			oldToKeep[cellOld] = fullToKeep[oldToFull[cellOld]]
+	Pokud to nedělám poprvé:
+		10)	Teď chci sestavit převodník oldToKeep. Mám převodníky oldToFull a fullToKeep. Tedy zavedu oldToKeep jako intBufferArray 3
+			for cellOld in cellCountOld:
+				oldToKeep[cellOld] = fullToKeep[oldToFull[cellOld]]
+			
+		11)	Mám převodník oldToKeep. Zbylé intBufferArray 1 a 2 můžu zapomenout. Převodníkem oldToKeep převedu geometricky zachovávané data, tedy:
+				fArray pošlu na nová místa a zároveň je už i rozestrkám do sousedů NBR.
+				Mohl bych převádět i řadu dalších polí, ale to nemá cenu, protože hned vzápětí pošlu rebuild na síť pod sebou a ta mi to stejně přepíše.
 		
-	11)	Mám převodník oldToKeep. Zbylé intBufferArray 1 a 2 můžu zapomenout. Převodníkem oldToKeep převedu geometricky zachovávané data, tedy:
-			fArray pošlu na nová místa a zároveň je už i rozestrkám do sousedů NBR.
-			Mohl bych převádět i řadu dalších polí, ale to nemá cenu, protože hned vzápětí pošlu rebuild na síť pod sebou a ta mi to stejně přepíše.
-	
-	12)	Přeindexoval jsem sebe, tedy potřebuju o tom informovat síť 5. Pomocí oldToKeep spravím parentMapArray pětky.
-		for fineCell in cellCount pětky:
-			parent = parentMapArray[fineCell]
-			if parent not -1:
-				parentMapArray[fineCell] = oldToKeep[parent]
+		12)	Pokud nejsem nejjemnější:
+			Přeindexoval jsem sebe, tedy potřebuju o tom informovat síť 5. Pomocí oldToKeep spravím parentMapArray pětky.
+			for fineCell in cellCount pětky:
+				parent = parentMapArray[fineCell]
+				if parent not -1:
+					parentMapArray[fineCell] = oldToKeep[parent]
 	
 	13)	Poslední krok - potřebuju sestavit list buněk trojky, které leží v rozhraní mezi trojkou a čtyřkou.
-		
+		Pokud nejsem nejhrubší:
+		fineToCoarseCount = suma fineToCoarseMarkerArray do cellCount
+		Pokud to dělám poprvé:
+			Alokace polí trojky velikosti fineToCoarseCount + rezerva
+		Jinak:
+			Kontrola paměti na fineToCoarseCount!
 		Buffer 1 -> fineToCoarseMarkerScan = fineToCoarseMarkerArray, projedu sumační exkluzivní sken
 		for cell in cellCount trojky:
 			if fineToCoarseMarkerArray[cell]:
@@ -356,13 +406,13 @@ rebuildGrid( Grid, rayMaps, Buffer )
 	
 	15)	Na finální NBR pustím geometric validity. Horní mez=cellCount. Dělej i minusové.
 		
-	16)	Zavolám rebuild na síť pod sebou!
+	16)	Pokud nejsem nejjemnější: Zavolám rebuild na síť pod sebou!
 
 Inicializace?
 1) 	Sestavím nejjemnější voxelizaci pro bounceback. Ten se dál nemění a budu ho držet celou dobu.
 2)	Sestavím nejjemnější voxelizaci pro movingBounceback. Ten budu později přepisovat.
 
-Další kroky:
-	Podrobnější rozepsání výjimek pro nejhrubší a nejjemnější síť.
-	Pozor: Síť může být zároveň nejhrubší i nejjemnější!
-	První sestavení sítě. -> zvláštní funkce nebo ta stejná a spousta ifů?
+InitializeTopMasterGrid
+	dostane bounds oblasti a fyziku
+	vyplní svoje Info
+	alokuje paměť
