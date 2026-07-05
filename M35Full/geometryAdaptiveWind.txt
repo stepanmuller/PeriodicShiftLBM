@@ -79,9 +79,10 @@ VirtualStructuredGrid - přejmenovat na TopMasterGrid
 	bufferMarkerArray
 
 Voxelizer
+	rayMapDepth
 	Marker (abych věděl bounceback nebo movingBounceback)
 	Info (Info bude stejné jako u nejjemnější sítě)
-	rayMap -> 3D array velikosti cellCountX * cellCountY * rayMapDepth <-konstanta
+	rayMap -> 3D array velikosti cellCountX * cellCountY * rayMapDepth <-konstanta, !otázka řazení v paměti! Má jít nejrychleji X nebo depth? nutno otestovat!
 	rayMapBuffer -> použije se při nasčítávání výsledku do jediné rayMap
 				- při updatování voxelizace se rayMap inicializuje na int max, každé STL se otiskne do bufferu a buffer se přičte k rayMap,
 				pak se bufer nastaví na int max a jde se na další STL
@@ -96,9 +97,22 @@ Voxelizer
 
 Algoritmy
 
-updateVoxelizer
+rebuildVoxelizer
 	nastaví rayMap i rayMapBuffer na int max
-	vezme STLs ve stávající podobě
+	if len(STLs) == 1:
+		otiskni STL do rayMap
+	else loop přes STLs
+		otiskni STL do rayMapBufferu
+		sumRayMaps( rayMap, rayMapBuffer )
+		
+sumRayMaps( rayMapSum, rayMap ) -> přičte rayMap do rayMapSum jako součet jejich intervalů solidu
+	depth = poslední prvek z getSizes(rayMapCummulative)
+	Paralelní loop přes I, J paprsky
+		result[depth] = intMax
+		A[depth] = sem načti rayMapSum[ij]
+		B[depth] = sem načti rayMap[ij]
+		ten algoritmus sem celej psát nebudu vymyslim to v kódu nebo to vymyslí gemini
+		na konci se result napíše do rayMapSum[ij]		
 
 markFinestFluid( VirtualStructuredGrid, markerArray, rayMap, horní mez! )
 
