@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use PeriodicShiftLBM in your research, please cite the software as shown below."
+type: software
+title: "PeriodicShiftLBM"
+authors:
+  - family-names: "Müller"
+    given-names: "Štěpán"
+url: "https://github.com/stepanmuller/PeriodicShiftLBM"
+repository-code: "https://github.com/stepanmuller/PeriodicShiftLBM"
+abstract: "PeriodicShiftLBM is a lattice Boltzmann solver built on the Template Numerical Library (TNL)."
